@@ -21,9 +21,9 @@ Plateforme de visioconférence médicale collaborative avec génération de rapp
 
 - Authentification par jeton JWT (HS256, `JWT_SECRET`, durée `JWT_EXPIRES_IN_SEC`, 8 h par défaut) sur l'API REST **et** sur le WebSocket.
 - Garde globale : toute route est protégée sauf celles marquées `@Public()` ; `@AdminOnly()` pour l'administration.
-- Droits par ressource : administrateur de réunion, créateur de groupe, propriétaire de profil.
+- Droits par ressource : administrateur de réunion, créateur de groupe, propriétaire de profil, dossiers patients et salons réservés aux personnes concernées (voir [`SECURITE_ACCES.md`](SECURITE_ACCES.md)).
 - CORS restreint (localhost + liste `CORS_ORIGINS`). En production, `JWT_SECRET` est obligatoire et les données de démo ne sont pas créées.
-- Limites connues : les fichiers servis sous `/uploads` ne sont pas authentifiés ; la lecture des messages d'une salle n'est pas encore restreinte à ses membres.
+- Limites connues : les fichiers servis sous `/uploads` ne sont pas authentifiés, ni les services IA appelés directement ; la liste complète est dans [`SECURITE_ACCES.md`](SECURITE_ACCES.md#limites-qui-restent).
 
 ### IA : Groq + Gemini
 

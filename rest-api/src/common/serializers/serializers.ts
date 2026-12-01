@@ -45,10 +45,12 @@ export function serializeMessage(m: any) {
 export function serializePatientRecord(pr: any) {
   if (!pr) return null;
   const { id, profession, data, createdAt, updatedAt } = pr;
+  // _ownerId sert uniquement au contrôle d'accès : il ne sort jamais de l'API.
+  const { _ownerId, ...visibleData } = (typeof data === 'object' && data !== null ? data : {}) as Record<string, any>;
   return {
     id,
     profession,
-    ...(typeof data === 'object' && data !== null ? data : {}),
+    ...visibleData,
     createdAt,
     updatedAt,
   };

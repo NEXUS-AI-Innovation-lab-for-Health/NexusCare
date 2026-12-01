@@ -8,6 +8,8 @@ import * as fs from 'fs';
 import { ClientToServerEvents, ServerToClientEvents } from './types';
 import { saveMessage, getMessagesForRoom } from './services/db.service';
 import { verifyToken, isOriginAllowed } from './auth';
+import type { AuthUser } from './auth';
+import { canAccessRoom } from './services/access.service';
 
 type AppSocket = Socket<ClientToServerEvents, ServerToClientEvents>;
 
@@ -56,7 +58,30 @@ io.use((socket, next) => {
 io.on('connection', (socket: AppSocket) => {
     console.log(`[CONNEXION] Nouvel utilisateur: ${socket.id}`);
 
+    const user = (socket.data as any).user as AuthUser;
+
+    // Vérifications en cours ou faites pour ce socket : le client envoie « announce-name »
+    // juste après « join-room », les deux doivent attendre la même réponse.
+    const access = new Map<string, Promise<boolean>>();
+    const isAllowed = (roomId: string) => {
+        let pending = access.get(roomId);
+        if (!pending) {
+            pending = canAccessRoom(roomId, user);
+            access.set(roomId, pending);
+        }
+        return pending;
+    };
+
+    // La signalisation WebRTC n'est relayée qu'entre deux sockets présents dans un même salon.
+    const sharesRoomWith = (toId: string) =>
+        [...socket.rooms].some((room) => room !== socket.id && io.sockets.adapter.rooms.get(room)?.has(toId));
+
     socket.on('join-room', async (roomId: string) => {
+        access.delete(roomId);
+        if (!(await isAllowed(roomId))) {
+            console.warn(`[ACCES] Salon ${roomId} refusé à l'utilisateur ${user.id}`);
+            return;
+        }
         socket.join(roomId);
 
         const activeUsers: string[] = [];
@@ -92,34 +117,44 @@ io.on('connection', (socket: AppSocket) => {
     });
 
     socket.on('sending-offer', (offer, toId) => {
+        if (!sharesRoomWith(toId)) return;
         console.log(`[SIGNALING] Offer reçue de ${socket.id} à destination de ${toId}`);
 
         socket.to(toId).emit('receiving-offer', offer, socket.id);
     });
 
     socket.on('sending-answer', (answer, toId) => {
+        if (!sharesRoomWith(toId)) return;
         console.log(`[SIGNALING] reponse reçue de ${socket.id} à ${toId}`);
 
         socket.to(toId).emit('receiving-answer', answer, socket.id);
     });
 
     socket.on('sending-ice-candidate', (candidate, toId) => {
+        if (!sharesRoomWith(toId)) return;
         console.log(`[SIGNALING] ICE Candidate reçu de ${socket.id} à destination de ${toId}`);
 
         socket.to(toId).emit('receiving-ice-candidate', candidate, socket.id);
     });
 
-    socket.on('announce-name', (name: string, roomId: string) => {
+    socket.on('announce-name', async (name: string, roomId: string) => {
+        if (!(await isAllowed(roomId))) return;
         socket.broadcast.to(roomId).emit('participant-announced-name', socket.id, name);
     });
 
     socket.on('leave-room', (roomId: string) => {
+        access.delete(roomId);
         socket.leave(roomId);
     });
 
     socket.on('send-chat-message', async (content, roomId, _senderIdFromClient) => {
         // L'identité de l'expéditeur vient du jeton, jamais du client (anti-usurpation).
-        const senderId: string = (socket.data as any).user.id;
+        const senderId = user.id;
+        // Revérifié à chaque envoi : un participant retiré ne peut plus écrire.
+        if (!(await canAccessRoom(roomId, user))) {
+            console.warn(`[ACCES] Message refusé dans ${roomId} pour l'utilisateur ${senderId}`);
+            return;
+        }
         console.log(`[CHAT] Message de ${senderId} dans room ${roomId}: ${content}`);
 
         try {

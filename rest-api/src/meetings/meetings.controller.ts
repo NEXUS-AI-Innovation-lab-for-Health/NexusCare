@@ -7,40 +7,62 @@ import { UpdateMeetingDto } from './dto/update-meeting.dto';
 import { MarkFormFilledDto } from './dto/add-patient-record.dto';
 import { AdminOnly, CurrentUser } from '../auth/decorators';
 import type { AuthUser } from '../auth/decorators';
+import { isMeetingMember, isRoomAdmin, redactMeeting } from '../auth/access-rules';
+import { PatientRecordsService } from '../patient-records/patient-records.service';
 
+/**
+ * Toute route qui lit ou modifie une réunion vérifie que l'utilisateur en fait partie,
+ * et toute réunion renvoyée est débarrassée des dossiers qu'il n'a pas le droit de lire.
+ */
 @Controller('meetings')
 export class MeetingsController {
-    constructor(private readonly meetingsService: MeetingsService) {}
+    constructor(
+        private readonly meetingsService: MeetingsService,
+        private readonly patientRecordsService: PatientRecordsService,
+    ) {}
 
     /** L'administrateur de la réunion est toujours l'utilisateur authentifié (sauf administrateur plateforme). */
     @Post()
-    create(@Body() createMeetingDto: CreateMeetingDto, @CurrentUser() me: AuthUser) {
+    async create(@Body() createMeetingDto: CreateMeetingDto, @CurrentUser() me: AuthUser) {
         if (!me.isAdmin) createMeetingDto.roomAdmin = me.id;
-        return this.meetingsService.create(createMeetingDto);
+        return redactMeeting(await this.meetingsService.create(createMeetingDto), me);
+    }
+
+    private async assertMember(meetingId: string, me: AuthUser) {
+        const meeting: any = await this.meetingsService.findOne(meetingId);
+        if (!isMeetingMember(meeting, me)) {
+            throw new ForbiddenException("Vous ne participez pas à cette réunion");
+        }
+        return meeting;
     }
 
     /** Seul l'administrateur de la réunion (ou un administrateur plateforme) peut la modifier. */
     private async assertRoomAdmin(meetingId: string, me: AuthUser) {
         const meeting: any = await this.meetingsService.findOne(meetingId);
         if (!meeting) throw new NotFoundException('Réunion introuvable');
-        const roomAdminId = meeting.roomAdminId ?? meeting.roomAdmin?.id;
-        if (roomAdminId !== me.id && !me.isAdmin) {
+        if (!isRoomAdmin(meeting, me) && !me.isAdmin) {
             throw new ForbiddenException("Seul l'administrateur de la réunion peut effectuer cette action");
         }
     }
 
+    /** Ne garde que les réunions de l'utilisateur (toutes pour un administrateur plateforme). */
+    private onlyMine(meetings: any[], me: AuthUser) {
+        return meetings.filter((m) => isMeetingMember(m, me)).map((m) => redactMeeting(m, me));
+    }
+
     @Get()
-    findAll() {
-        return this.meetingsService.findAll();
+    async findAll(@CurrentUser() me: AuthUser) {
+        return this.onlyMine(await this.meetingsService.findAll(), me);
     }
 
     @Get('pending')
-    findPending() {
-        return this.meetingsService.findPending();
+    async findPending(@CurrentUser() me: AuthUser) {
+        return this.onlyMine(await this.meetingsService.findPending(), me);
     }
 
     @Post(':id/ensure-collaboration-room')
-    ensureCollaborationRoom(@Param('id') id: string) {
+    async ensureCollaborationRoom(@Param('id') id: string, @CurrentUser() me: AuthUser) {
+        await this.assertMember(id, me);
         return this.meetingsService.ensureCollaborationRoom(id);
     }
 
@@ -51,18 +73,26 @@ export class MeetingsController {
     }
 
     @Get('room/:roomId')
-    findByRoomId(@Param('roomId') roomId: string) {
-        return this.meetingsService.findByRoomId(roomId);
+    async findByRoomId(@Param('roomId') roomId: string, @CurrentUser() me: AuthUser) {
+        const meeting: any = await this.meetingsService.findByRoomId(roomId);
+        if (!isMeetingMember(meeting, me)) {
+            throw new ForbiddenException("Vous ne participez pas à cette réunion");
+        }
+        return redactMeeting(meeting, me);
     }
 
     @Get(':id')
-    findOne(@Param('id') id: string) {
-        return this.meetingsService.findOne(id);
+    async findOne(@Param('id') id: string, @CurrentUser() me: AuthUser) {
+        return redactMeeting(await this.assertMember(id, me), me);
     }
 
     @Get('participant/:participantId')
-    findByParticipant(@Param('participantId') participantId: string) {
-        return this.meetingsService.findByParticipant(participantId);
+    async findByParticipant(@Param('participantId') participantId: string, @CurrentUser() me: AuthUser) {
+        if (participantId !== me.id && !me.isAdmin) {
+            throw new ForbiddenException('Vous ne pouvez consulter que vos propres réunions');
+        }
+        const meetings = await this.meetingsService.findByParticipant(participantId);
+        return meetings.map((m: any) => redactMeeting(m, me));
     }
 
     @Patch(':id')
@@ -73,47 +103,59 @@ export class MeetingsController {
         @Query('requesterId') _requesterId?: string
     ) {
         await this.assertRoomAdmin(id, me);
-        return this.meetingsService.update(id, updateMeetingDto, me.isAdmin ? undefined : me.id);
+        return redactMeeting(await this.meetingsService.update(id, updateMeetingDto, me.isAdmin ? undefined : me.id), me);
     }
 
     @Delete(':id')
     async remove(@Param('id') id: string, @CurrentUser() me: AuthUser) {
         await this.assertRoomAdmin(id, me);
-        return this.meetingsService.remove(id);
+        return redactMeeting(await this.meetingsService.remove(id), me);
     }
 
+    /** Un participant ne déclare que son propre dossier, et seulement un dossier qu'il a le droit de modifier. */
     @Post(':id/form-filled')
-    markFormFilled(
+    async markFormFilled(
         @Param('id') id: string,
-        @Body() markFormFilledDto: MarkFormFilledDto
+        @Body() markFormFilledDto: MarkFormFilledDto,
+        @CurrentUser() me: AuthUser
     ) {
-        return this.meetingsService.markFormFilled(id, markFormFilledDto);
+        await this.assertMember(id, me);
+        if (markFormFilledDto.participantId !== me.id && !me.isAdmin) {
+            throw new ForbiddenException('Vous ne pouvez déclarer que votre propre dossier');
+        }
+        await this.patientRecordsService.assertCanWrite(markFormFilledDto.patientRecordId, me);
+        return redactMeeting(await this.meetingsService.markFormFilled(id, markFormFilledDto), me);
     }
 
     @Get(':id/participants-status')
-    getParticipantsStatus(@Param('id') id: string) {
-        return this.meetingsService.getParticipantsStatus(id);
+    async getParticipantsStatus(@Param('id') id: string, @CurrentUser() me: AuthUser) {
+        const meeting = await this.assertMember(id, me);
+        const participants = await this.meetingsService.getParticipantsStatus(id);
+        return redactMeeting({ ...meeting, participants }, me).participants;
     }
 
     @Get(':id/patient-records')
-    getPatientRecords(@Param('id') id: string, @CurrentUser() me: AuthUser) {
+    async getPatientRecords(@Param('id') id: string, @CurrentUser() me: AuthUser) {
+        await this.assertMember(id, me);
         return this.meetingsService.getPatientRecordsForMeeting(id, me);
     }
 
     @Patch(':id/start')
-    startMeeting(@Param('id') id: string) {
-        return this.meetingsService.startMeeting(id);
+    async startMeeting(@Param('id') id: string, @CurrentUser() me: AuthUser) {
+        await this.assertMember(id, me);
+        return redactMeeting(await this.meetingsService.startMeeting(id), me);
     }
 
     @Patch(':id/complete')
-    completeMeeting(@Param('id') id: string) {
-        return this.meetingsService.completeMeeting(id);
+    async completeMeeting(@Param('id') id: string, @CurrentUser() me: AuthUser) {
+        await this.assertMember(id, me);
+        return redactMeeting(await this.meetingsService.completeMeeting(id), me);
     }
 
     @Patch(':id/cancel')
     async cancelMeeting(@Param('id') id: string, @CurrentUser() me: AuthUser) {
         await this.assertRoomAdmin(id, me);
-        return this.meetingsService.cancelMeeting(id);
+        return redactMeeting(await this.meetingsService.cancelMeeting(id), me);
     }
 
     @Post(':id/participants')
@@ -123,7 +165,7 @@ export class MeetingsController {
         @CurrentUser() me: AuthUser
     ) {
         await this.assertRoomAdmin(id, me);
-        return this.meetingsService.addParticipant(id, body.participantId, body.professionId);
+        return redactMeeting(await this.meetingsService.addParticipant(id, body.participantId, body.professionId), me);
     }
 
     @Delete(':id/participants/:participantId')
@@ -132,16 +174,20 @@ export class MeetingsController {
         @Param('participantId') participantId: string,
         @CurrentUser() me: AuthUser
     ) {
-        if (participantId !== me.id) await this.assertRoomAdmin(id, me); // on peut toujours quitter une réunion soi-même
-        return this.meetingsService.removeParticipant(id, participantId);
+        // On peut toujours quitter soi-même une réunion dont on fait partie.
+        if (participantId !== me.id) await this.assertRoomAdmin(id, me);
+        else await this.assertMember(id, me);
+        return redactMeeting(await this.meetingsService.removeParticipant(id, participantId), me);
     }
 
     @Post(':id/dicom')
     @UseInterceptors(FileInterceptor('file', { storage: memoryStorage() }))
-    uploadDicom(
+    async uploadDicom(
         @Param('id') id: string,
         @UploadedFile() file: Express.Multer.File,
+        @CurrentUser() me: AuthUser,
     ) {
+        await this.assertMember(id, me);
         return this.meetingsService.uploadDicomToRoom(id, file);
     }
 
@@ -153,11 +199,12 @@ export class MeetingsController {
         @CurrentUser() me: AuthUser
     ) {
         await this.assertRoomAdmin(id, me);
-        return this.meetingsService.updateParticipantVisibility(
-            id, 
-            participantId, 
-            body.isVisible, 
+        const meeting = await this.meetingsService.updateParticipantVisibility(
+            id,
+            participantId,
+            body.isVisible,
             body.showProfession
         );
+        return redactMeeting(meeting, me);
     }
 }

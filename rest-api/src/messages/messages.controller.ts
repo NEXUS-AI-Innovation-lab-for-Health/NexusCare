@@ -8,7 +8,8 @@ export class MessagesController {
     constructor(private readonly messagesService: MessagesService) { }
 
     @Post()
-    create(@Body() createMessageDto: any, @CurrentUser() me: AuthUser) {
+    async create(@Body() createMessageDto: any, @CurrentUser() me: AuthUser) {
+        await this.messagesService.assertCanAccessRoom(createMessageDto?.room, me);
         // L'expéditeur est toujours l'utilisateur authentifié (anti-usurpation).
         return this.messagesService.create({ ...createMessageDto, sender: me.id });
     }
@@ -19,7 +20,8 @@ export class MessagesController {
     }
 
     @Get('room/:roomId')
-    findByRoom(@Param('roomId') roomId: string) {
+    async findByRoom(@Param('roomId') roomId: string, @CurrentUser() me: AuthUser) {
+        await this.messagesService.assertCanAccessRoom(roomId, me);
         return this.messagesService.findByRoom(roomId);
     }
 

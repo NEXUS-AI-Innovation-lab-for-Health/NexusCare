@@ -17,7 +17,7 @@ URL : https://localhost:5173 (accepter le certificat auto-signé au premier char
 
 | US | Scénario de recette | Résultat attendu | État |
 |---|---|---|---|
-| US-01 | /register : créer un compte avec une spécialité | Compte créé, redirection vers /login ; la réponse ne contient jamais le mot de passe (haché bcrypt côté serveur) | ✅ |
+| US-01 | /register : créer un compte avec une spécialité | Compte créé, redirection vers /login ; la réponse ne contient jamais le mot de passe (haché Argon2 côté serveur) | ✅ |
 | US-01 | Réinscrire le même e-mail | Message « User already exists » | ✅ |
 | US-02 | Connexion valide | Jeton JWT reçu, accès au tableau de bord, session conservée au rechargement | ✅ API · 🖥️ UI |
 | US-02 | Mauvais mot de passe | Message « Identifiants invalides » (même message si l'e-mail n'existe pas) | ✅ |
@@ -53,15 +53,17 @@ URL : https://localhost:5173 (accepter le certificat auto-signé au premier char
 | US-14 | Créer un dossier (prénom, nom, profession, champs libres) avant la réunion | Dossier créé, statut « Pré-requis réalisé » | ✅ |
 | US-15 | Modifier le dossier | Modale pré-remplie, sauvegarde et statut mis à jour | ✅ API · 🖥️ UI |
 | US-16 | Champs personnalisés clé/valeur (JSON) | Ajout, édition, suppression individuels | ✅ API · 🖥️ UI |
-| US-17 | Consulter les dossiers des autres en réunion | Dossiers associés à la profession du rédacteur ; le dossier d'un participant **masqué** n'est visible que par lui, l'admin de la réunion et les admins plateforme | ✅ |
+| US-17 | Consulter les dossiers des autres en réunion | Dossiers associés à la profession du rédacteur ; le dossier d'un participant **masqué** n'est visible que par lui, l'admin de la réunion et les admins plateforme, à l'écran comme par l'API ; une personne non invitée n'accède à aucun dossier | ✅ API (corrigé le 01/12/2026, voir [`SECURITE_ACCES.md`](SECURITE_ACCES.md)) · 🖥️ UI |
 
 ## EPIC 5 — Chat
 
 | US | Scénario | Résultat attendu | État |
 |---|---|---|---|
-| US-18 | Envoyer un message en salle | Temps réel (WebSocket), nom + heure, persistance ; l'expéditeur est toujours l'utilisateur connecté (anti-usurpation) | ✅ |
-| US-19 | Rouvrir une salle | Historique chronologique chargé | ✅ |
-| US-20 | Chat de groupe (/chat) | Historique persistant visible par tous les membres | ✅ |
+| US-18 | Envoyer un message en salle | Temps réel (WebSocket), nom + heure, persistance ; l'expéditeur est toujours l'utilisateur connecté (anti-usurpation) ; réservé aux membres du salon | ✅ API · ⚠️ UI |
+| US-19 | Rouvrir une salle | Historique chronologique chargé, pour les membres du salon uniquement | ✅ |
+| US-20 | Chat de groupe (/chat) | Historique persistant visible par tous les membres | ✅ API · ⚠️ UI |
+
+⚠️ Écarts d'affichage repérés à la lecture du code, pas encore corrigés : en visio, le chat affiche « Participant » à la place du nom et présente l'historique comme venant d'autrui (US-18) ; sur `/chat`, l'écran n'attend pas le même format que celui envoyé par le serveur pour les nouveaux messages reçus en direct (US-18, US-20).
 
 ## EPIC 6 — Transcription
 
@@ -76,7 +78,7 @@ URL : https://localhost:5173 (accepter le certificat auto-signé au premier char
 |---|---|---|---|
 | US-23 | Actions → « Générer un rapport » : audio → transcription (Whisper/Groq) → structuration (Gemini/Groq) ; relecture et correction du texte avant export | Compte-rendu structuré éditable | ✅ service généré joignable (`/ai/health` OK) · 🖥️ bout en bout (clés API requises) |
 | US-24 | « Télécharger en PDF » | PDF `rapport_<idRéunion>.pdf` | 🖥️ |
-| US-25 | Complétion automatique du formulaire patient | Extraction selon le schéma de la spécialité, vérification avant validation | 🖥️ (clés API requises) |
+| US-25 | Complétion automatique du formulaire patient | Extraction selon le schéma de la spécialité, vérification avant validation | ⚠️ bloquée le 01/12/2026 : OLGA ne démarre pas (configuration manquante) · 🖥️ (clés API requises) |
 
 ⚠️ Les clés `GEMINI_API_KEY` / `GROQ_API_KEY` doivent être renseignées dans `.env` pour tester US-23 à US-25 de bout en bout.
 
@@ -93,4 +95,5 @@ URL : https://localhost:5173 (accepter le certificat auto-signé au premier char
 - JWT HS256 obligatoire sur toute l'API et sur le WebSocket ; routes publiques limitées à l'inscription, la connexion, la liste des spécialités actives et la santé.
 - Mots de passe jamais renvoyés par l'API ; compte « admin » non créable via l'inscription.
 - Droits par réunion : seul l'admin de la réunion (ou un admin plateforme) modifie, annule, supprime la réunion et gère ses participants.
+- Droits par dossier et par salon (dossiers patients, messages, visio) : détaillés dans [`SECURITE_ACCES.md`](SECURITE_ACCES.md).
 - CORS restreint (localhost + `CORS_ORIGINS`) ; `JWT_SECRET` obligatoire en production.
