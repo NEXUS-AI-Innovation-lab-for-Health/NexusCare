@@ -142,6 +142,12 @@ io.on('connection', (socket: AppSocket) => {
         socket.broadcast.to(roomId).emit('participant-announced-name', socket.id, name);
     });
 
+    // US-11 : l'état du micro et de la caméra est montré aux autres participants.
+    socket.on('media-state', async (state, roomId: string) => {
+        if (!(await isAllowed(roomId)) || !socket.rooms.has(roomId)) return;
+        socket.broadcast.to(roomId).emit('participant-media-state', socket.id, { mic: !!state?.mic, cam: !!state?.cam });
+    });
+
     socket.on('leave-room', (roomId: string) => {
         access.delete(roomId);
         socket.leave(roomId);

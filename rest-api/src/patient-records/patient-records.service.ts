@@ -95,16 +95,14 @@ export class PatientRecordsService implements OnModuleInit {
     const existing = await this.prisma.patientRecord.findUnique({
       where: { id },
     });
-    const { profession, [OWNER_FIELD]: _ignored, ...dynamicFields } = data;
-    const mergedData = {
-      ...((existing?.data as object) ?? {}),
-      ...dynamicFields,
-    };
+    const { profession, [OWNER_FIELD]: _ignored, id: _id, createdAt, updatedAt, ...dynamicFields } = data;
+    // US-15 / US-16 : l'écran envoie le dossier complet, un champ absent a donc été supprimé.
+    const owner = (existing?.data as any)?.[OWNER_FIELD];
     const record = await this.prisma.patientRecord.update({
       where: { id },
       data: {
         ...(profession && { profession }),
-        data: mergedData,
+        data: { ...dynamicFields, ...(owner && { [OWNER_FIELD]: owner }) },
       },
     });
     return serializePatientRecord(record);

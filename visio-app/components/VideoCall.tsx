@@ -6,6 +6,7 @@ import ReportGeneratorModal from './ReportGeneratorModal';
 import TranscriptionPanel from './TranscriptionPanel';
 import CollaborativeAnnotation from '../src/oncovision/components/CollaborativeAnnotation';
 import { getToken } from '../src/services/auth';
+import CustomFields from '../src/components/CustomFields';
 
 type AppSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
@@ -160,8 +161,6 @@ const VideoCall: React.FC<VideoCallProps> = ({ onLeave, initialMicOn = true, ini
   const [activeTab, setActiveTab] = useState<'info' | 'participants' | 'chat'>('info');
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editForm, setEditForm] = useState<Record<string, any>>({});
-  const [newFieldName, setNewFieldName] = useState('');
-  const [newFieldValue, setNewFieldValue] = useState('');
   const [saveError, setSaveError] = useState('');
   const [myPatientRecordId, setMyPatientRecordId] = useState<string | null>(null);
   const [formSchema, setFormSchema] = useState<FormSchema | null>(null);
@@ -169,6 +168,9 @@ const VideoCall: React.FC<VideoCallProps> = ({ onLeave, initialMicOn = true, ini
   const [patientSchemaFields, setPatientSchemaFields] = useState<FormFieldSchema[]>([]);
 
   const [participantNames, setParticipantNames] = useState<Map<string, string>>(new Map());
+  // US-11 : état micro / caméra annoncé par les autres participants
+  const [participantMedia, setParticipantMedia] = useState<Map<string, { mic: boolean; cam: boolean }>>(new Map());
+  const mediaStateRef = useRef({ mic: initialMicOn, cam: initialCamOn });
 
   const [currentUser] = useState<any>(() => {
     try {
@@ -199,7 +201,7 @@ const VideoCall: React.FC<VideoCallProps> = ({ onLeave, initialMicOn = true, ini
   const remoteMediaRefs = useRef<Map<string, HTMLVideoElement>>(new Map());
 
   const [isSpeakerOn, setIsSpeakerOn] = useState(true);
-  const [chatMessages, setChatMessages] = useState<Array<{content: string, senderName: string, timestamp: string, isOwn: boolean}>>([]);
+  const [chatMessages, setChatMessages] = useState<Array<{content: string, senderId: string, timestamp: string, isOwn: boolean}>>([]);
   const [chatInput, setChatInput] = useState('');
   const chatEndRef = useRef<HTMLDivElement>(null);
   const autoFillTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -225,7 +227,7 @@ const VideoCall: React.FC<VideoCallProps> = ({ onLeave, initialMicOn = true, ini
         
         const filledRecords = patientRecords.map((record: any) => ({
           ...record.patientRecord,
-          submittedBy: record.participant,
+          submittedBy: record.user,
           filledAt: record.filledAt
         }));
         
@@ -447,13 +449,13 @@ const VideoCall: React.FC<VideoCallProps> = ({ onLeave, initialMicOn = true, ini
       socket.emit('sending-offer', offer, userId);
     };
 
-    socket.on('receive-chat-message', (content: string, _senderId: string) => {
+    socket.on('receive-chat-message', (content: string, senderId: string) => {
       if (!mounted) return;
       setChatMessages(prev => [...prev, {
         content,
-        senderName: 'Participant',
+        senderId,
         timestamp: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
-        isOwn: false,
+        isOwn: senderId === currentUser?.id,
       }]);
     });
 
@@ -461,9 +463,9 @@ const VideoCall: React.FC<VideoCallProps> = ({ onLeave, initialMicOn = true, ini
       if (!mounted) return;
       setChatMessages(messages.map(m => ({
         content: m.content,
-        senderName: 'Participant',
+        senderId: m.sender,
         timestamp: new Date(m.createdAt || Date.now()).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
-        isOwn: false,
+        isOwn: m.sender === currentUser?.id,
       })));
     });
 
@@ -474,6 +476,7 @@ const VideoCall: React.FC<VideoCallProps> = ({ onLeave, initialMicOn = true, ini
         setStatus("Connecté. En attente de participants...");
         socket.emit('join-room', roomId);
         socket.emit('announce-name', currentUserName, roomId);
+        socket.emit('media-state', mediaStateRef.current, roomId);
       }
     });
 
@@ -488,8 +491,9 @@ const VideoCall: React.FC<VideoCallProps> = ({ onLeave, initialMicOn = true, ini
     socket.on('user-joined', async (userId) => {
       if (!mounted) return;
       console.log(`[ROOM] User joined: ${userId} — waiting for their offer`);
-      // Réannonce le nom au nouveau participant
+      // Réannonce le nom et l'état micro / caméra au nouveau participant
       socket.emit('announce-name', currentUserName, roomId);
+      socket.emit('media-state', mediaStateRef.current, roomId);
     });
 
     socket.on('participant-announced-name', (socketId: string, name: string) => {
@@ -499,6 +503,11 @@ const VideoCall: React.FC<VideoCallProps> = ({ onLeave, initialMicOn = true, ini
         next.set(socketId, name);
         return next;
       });
+    });
+
+    socket.on('participant-media-state', (socketId, state) => {
+      if (!mounted) return;
+      setParticipantMedia(prev => new Map(prev).set(socketId, state));
     });
 
     socket.on('receiving-offer', async (offer, fromId) => {
@@ -582,11 +591,45 @@ const VideoCall: React.FC<VideoCallProps> = ({ onLeave, initialMicOn = true, ini
     socketRef.current.emit('send-chat-message', content, roomId, myId || '');
     setChatMessages(prev => [...prev, {
       content,
-      senderName: 'Moi',
+      senderId: currentUser?.id || '',
       timestamp: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
       isOwn: true,
     }]);
     setChatInput('');
+  };
+
+  useEffect(() => {
+    mediaStateRef.current = { mic: isMicOn, cam: isCamOn };
+    if (socketRef.current?.connected) {
+      socketRef.current.emit('media-state', mediaStateRef.current, meetingId || 'default-room');
+    }
+  }, [isMicOn, isCamOn, meetingId]);
+
+  /** Pastilles « micro coupé » et « caméra coupée » sur la vignette d'un autre participant. */
+  const remoteMediaBadges = (socketId: string) => {
+    const state = participantMedia.get(socketId);
+    if (!state) return null;
+    return (
+      <>
+        {!state.cam && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-slate-900 text-slate-300 text-xs z-10">
+            <span className="text-xl">📷</span>Caméra coupée
+          </div>
+        )}
+        <div className="absolute top-2 right-2 z-20" title={state.mic ? 'Micro activé' : 'Micro coupé'} aria-label={state.mic ? 'Micro activé' : 'Micro coupé'}>
+          <div className={`w-6 h-6 rounded-full flex items-center justify-center ${state.mic ? 'bg-teal-500' : 'bg-red-500'}`}>
+            {state.mic ? '🎤' : '🔇'}
+          </div>
+        </div>
+      </>
+    );
+  };
+
+  // Nom affiché dans le chat, retrouvé parmi les membres de la réunion (US-18).
+  const senderName = (senderId: string) => {
+    const members = [currentMeeting?.roomAdmin, ...(currentMeeting?.participants ?? []).map((p: any) => p.user)];
+    const sender = members.find((u: any) => u?.id === senderId);
+    return sender ? `${sender.firstName} ${sender.lastName}` : 'Participant';
   };
 
   const allStreams = [
@@ -776,6 +819,14 @@ const VideoCall: React.FC<VideoCallProps> = ({ onLeave, initialMicOn = true, ini
         if (selectedPatient?.id === recordId) {
           setSelectedPatient({ ...updatedRecord, submittedBy: selectedPatient.submittedBy, filledAt: selectedPatient.filledAt });
         }
+      } else {
+        // Pas encore de dossier (arrivée directe dans l'appel) : on le crée et on le rattache à la réunion.
+        const created = await api.createPatientRecord(payload);
+        await api.markFormFilled(meetingId!, currentUser.id, created.id);
+        const added = { ...created, submittedBy: currentUser };
+        setPatientsData([...patientsData, added]);
+        setSelectedPatient(added);
+        setMyPatientRecordId(created.id);
       }
 
       setStatus('✓ Dossier sauvegardé');
@@ -785,20 +836,6 @@ const VideoCall: React.FC<VideoCallProps> = ({ onLeave, initialMicOn = true, ini
       console.error('Erreur sauvegarde:', error);
       setSaveError('Erreur de connexion à la base de données');
     }
-  };
-
-  const handleAddField = () => {
-    if (newFieldName && newFieldValue) {
-      setEditForm({ ...editForm, [newFieldName]: newFieldValue });
-      setNewFieldName('');
-      setNewFieldValue('');
-    }
-  };
-
-  const handleDeleteField = (fieldName: string) => {
-    if (MANDATORY_FIELDS.includes(fieldName)) return;
-    const { [fieldName]: _, ...rest } = editForm as Record<string, any>;
-    setEditForm(rest);
   };
 
   return (
@@ -895,35 +932,13 @@ const VideoCall: React.FC<VideoCallProps> = ({ onLeave, initialMicOn = true, ini
                     );
                   })}
                 </div>
-              ) : (
-                Object.entries(editForm)
-                  .filter(([key]) => !MANDATORY_FIELDS.includes(key) && !METADATA_FIELDS.includes(key) && !['__v', 'submittedBy', 'filledAt'].includes(key))
-                  .map(([key, value]) => (
-                  <div key={key} className="flex gap-2 items-start">
-                    <div className="flex-1">
-                      <label className="block text-sm font-medium text-slate-300 mb-2">
-                        {key.charAt(0).toUpperCase() + key.slice(1)}
-                      </label>
-                      <input
-                        type="text"
-                        value={value ?? ''}
-                        onChange={(e) => setEditForm({ ...editForm, [key]: e.target.value })}
-                        className="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-2.5 text-white focus:outline-none focus:border-teal-500 focus:ring-1 focus:ring-teal-500 transition-colors"
-                        placeholder={`Entrez ${key}`}
-                      />
-                    </div>
-                    <button
-                      onClick={() => handleDeleteField(key)}
-                      className="mt-8 p-2 text-red-400 hover:text-red-300 hover:bg-red-500/10 rounded-lg transition-colors"
-                      title="Supprimer ce champ"
-                    >
-                      <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                      </svg>
-                    </button>
-                  </div>
-                ))
-              )}
+              ) : null}
+
+              <CustomFields
+                values={editForm}
+                onChange={setEditForm}
+                schemaKeys={formSchema?.form.map((f) => f.field_key ?? '') ?? []}
+              />
 
             </div>
 
@@ -973,7 +988,7 @@ const VideoCall: React.FC<VideoCallProps> = ({ onLeave, initialMicOn = true, ini
                 <video
                   ref={(el) => {
                     if (el && item.stream) {
-                      el.srcObject = item.stream;
+                      if (el.srcObject !== item.stream) el.srcObject = item.stream;
                       if (!item.isLocal) {
                         remoteMediaRefs.current.set(item.id, el);
                         el.volume = volume / 100;
@@ -993,6 +1008,7 @@ const VideoCall: React.FC<VideoCallProps> = ({ onLeave, initialMicOn = true, ini
                     ? (currentUserName || 'Moi')
                     : (participantNames.get(item.id) || `Participant ${item.id.substring(0, 4)}`)}
                 </div>
+                {!item.isLocal && remoteMediaBadges(item.id)}
                 {item.isLocal && (
                   <div className="absolute top-2 right-2 flex gap-1 z-20">
                     <div className={`w-6 h-6 rounded-full flex items-center justify-center ${isMicOn ? 'bg-teal-500' : 'bg-red-500'}`}>
@@ -1032,7 +1048,7 @@ const VideoCall: React.FC<VideoCallProps> = ({ onLeave, initialMicOn = true, ini
                   <video
                     ref={(el) => {
                       if (el && item.stream) {
-                        el.srcObject = item.stream;
+                        if (el.srcObject !== item.stream) el.srcObject = item.stream;
                         if (!item.isLocal) {
                           remoteMediaRefs.current.set(item.id, el);
                           el.volume = volume / 100;
@@ -1052,6 +1068,7 @@ const VideoCall: React.FC<VideoCallProps> = ({ onLeave, initialMicOn = true, ini
                       ? (currentUserName || 'Moi')
                       : (participantNames.get(item.id) || `Participant ${item.id.substring(0, 4)}`)}
                   </div>
+                  {!item.isLocal && remoteMediaBadges(item.id)}
                   {item.isLocal && (
                     <div className="absolute top-2 right-2 flex gap-1 z-20">
                       <div className={`w-6 h-6 rounded-full flex items-center justify-center ${isMicOn ? 'bg-teal-500' : 'bg-red-500'}`}>
@@ -1422,7 +1439,7 @@ const VideoCall: React.FC<VideoCallProps> = ({ onLeave, initialMicOn = true, ini
               )}
               {chatMessages.map((msg, i) => (
                 <div key={i} className={`flex flex-col ${msg.isOwn ? 'items-end' : 'items-start'}`}>
-                  <span className="text-white/50 text-xs mb-1">{msg.isOwn ? 'Vous' : msg.senderName} · {msg.timestamp}</span>
+                  <span className="text-white/50 text-xs mb-1">{msg.isOwn ? 'Vous' : senderName(msg.senderId)} · {msg.timestamp}</span>
                   <div className={`px-3 py-2 rounded-xl text-sm max-w-[85%] ${msg.isOwn ? 'bg-teal-600 text-white' : 'bg-slate-700 text-white'}`}>
                     {msg.content}
                   </div>

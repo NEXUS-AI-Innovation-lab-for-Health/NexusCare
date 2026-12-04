@@ -284,7 +284,11 @@ export const api = {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(data),
         });
-        if (!response.ok) throw new Error("Failed to update user");
+        if (!response.ok) {
+            const body = await response.json().catch(() => ({}));
+            const message = Array.isArray(body.message) ? body.message.join(', ') : body.message;
+            throw new Error(message || "Impossible de modifier l'utilisateur");
+        }
         return response.json();
     },
 

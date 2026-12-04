@@ -10,10 +10,14 @@ import { useState, useRef, useCallback, useEffect } from 'react';
 
 // ── Constantes ──────────────────────────────────────────────────────────────
 const RAW_WS_URL = import.meta.env.VITE_TRANSCRIPTION_WS_URL || 'ws://localhost:8002';
-const TRANSCRIPTION_WS_URL =
-  typeof location !== 'undefined' && location.protocol === 'https:'
-    ? RAW_WS_URL.replace(/^ws:\/\//, 'wss://')
-    : RAW_WS_URL;
+const isHttps = typeof location !== 'undefined' && location.protocol === 'https:';
+// En développement, le service local ne parle pas TLS : en HTTPS on passe par le relais du serveur Vite.
+const isLocalService = /^ws:\/\/(localhost|127\.0\.0\.1):8002/.test(RAW_WS_URL);
+const TRANSCRIPTION_WS_URL = !isHttps
+  ? RAW_WS_URL
+  : isLocalService
+    ? `wss://${location.host}/transcription-ws`
+    : RAW_WS_URL.replace(/^ws:\/\//, 'wss://');
 const WS_URL = `${TRANSCRIPTION_WS_URL}/ws/transcribe`;
 
 const GROQ_API_KEY = import.meta.env.VITE_GROQ_API_KEY || '';

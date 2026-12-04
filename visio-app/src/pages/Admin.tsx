@@ -7,7 +7,11 @@ import { getStoredUser } from '../services/auth';
 type Tab = 'professions' | 'users' | 'groups';
 
 interface Profession { id: string; name: string; description?: string | null; color?: string | null; isActive: boolean }
-interface AdminUser { id: string; firstName: string; lastName: string; email: string; isAdmin?: boolean; profession?: { name: string } | null }
+interface AdminUser { id: string; firstName: string; lastName: string; email: string; isAdmin?: boolean; profession?: { id: string; name: string } | null }
+interface ProfessionDraft { id: string; name: string; description: string; color: string }
+interface UserDraft { id: string; firstName: string; lastName: string; email: string; profession: string }
+
+const DEFAULT_COLOR = '#22d3ee';
 interface AdminGroup { id: string; name: string; createdBy?: { firstName: string; lastName: string }; members: { userId: string }[] }
 
 const card = 'rounded-2xl border border-white/10 bg-white/5 backdrop-blur-xl p-5';
@@ -25,6 +29,9 @@ const Admin: React.FC = () => {
     const [info, setInfo] = useState('');
     const [newName, setNewName] = useState('');
     const [newDesc, setNewDesc] = useState('');
+    const [newColor, setNewColor] = useState(DEFAULT_COLOR);
+    const [editingProfession, setEditingProfession] = useState<ProfessionDraft | null>(null);
+    const [editingUser, setEditingUser] = useState<UserDraft | null>(null);
     const [editingGroup, setEditingGroup] = useState<{ id: string; name: string } | null>(null);
 
     const run = useCallback(async (fn: () => Promise<unknown>, okMessage?: string) => {
@@ -51,6 +58,29 @@ const Admin: React.FC = () => {
             </div>
         );
     }
+
+    const saveProfession = (e: React.FormEvent) => {
+        e.preventDefault();
+        const draft = editingProfession;
+        if (!draft?.name.trim()) return;
+        run(async () => {
+            await api.updateProfession(draft.id, { name: draft.name.trim(), description: draft.description.trim(), color: draft.color });
+            setEditingProfession(null); await reload();
+        }, 'Spécialité modifiée');
+    };
+
+    const saveUser = (e: React.FormEvent) => {
+        e.preventDefault();
+        const draft = editingUser;
+        if (!draft) return;
+        run(async () => {
+            await api.updateUser(draft.id, {
+                firstName: draft.firstName.trim(), lastName: draft.lastName.trim(), email: draft.email.trim(),
+                ...(draft.profession && { profession: draft.profession }),
+            });
+            setEditingUser(null); await reload();
+        }, 'Utilisateur modifié');
+    };
 
     const tabs: { id: Tab; label: string; icon: React.ReactNode; count: number }[] = [
         { id: 'professions', label: 'Spécialités', icon: <Stethoscope className="w-4 h-4" />, count: professions.length },
@@ -86,14 +116,25 @@ const Admin: React.FC = () => {
                         <form className="flex flex-wrap gap-2 mb-5" onSubmit={e => {
                             e.preventDefault();
                             if (!newName.trim()) return;
-                            run(async () => { await api.createProfession({ name: newName.trim(), description: newDesc.trim() || undefined, isActive: true }); setNewName(''); setNewDesc(''); await reload(); }, 'Spécialité créée');
+                            run(async () => { await api.createProfession({ name: newName.trim(), description: newDesc.trim() || undefined, color: newColor, isActive: true }); setNewName(''); setNewDesc(''); setNewColor(DEFAULT_COLOR); await reload(); }, 'Spécialité créée');
                         }}>
                             <input className={input} placeholder="Nom (ex. Oncologie)" value={newName} onChange={e => setNewName(e.target.value)} aria-label="Nom de la spécialité" />
                             <input className={`${input} flex-1 min-w-[10rem]`} placeholder="Description (optionnelle)" value={newDesc} onChange={e => setNewDesc(e.target.value)} aria-label="Description" />
+                            <input type="color" className="h-9 w-11 rounded-lg bg-slate-900/70 border border-white/10 cursor-pointer" value={newColor} onChange={e => setNewColor(e.target.value)} aria-label="Couleur de la spécialité" title="Couleur" />
                             <button type="submit" className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-sm font-medium cursor-pointer"><Plus className="w-4 h-4" />Ajouter</button>
                         </form>
                         <ul className="divide-y divide-white/5">
-                            {professions.map(p => (
+                            {professions.map(p => editingProfession?.id === p.id ? (
+                                <li key={p.id} className="py-2.5">
+                                    <form className="flex flex-wrap items-center gap-2" onSubmit={saveProfession}>
+                                        <input type="color" className="h-9 w-11 rounded-lg bg-slate-900/70 border border-white/10 cursor-pointer" value={editingProfession.color} onChange={e => setEditingProfession({ ...editingProfession, color: e.target.value })} aria-label="Nouvelle couleur" />
+                                        <input autoFocus required className={input} value={editingProfession.name} onChange={e => setEditingProfession({ ...editingProfession, name: e.target.value })} aria-label="Nouveau nom" />
+                                        <input className={`${input} flex-1 min-w-[10rem]`} value={editingProfession.description} onChange={e => setEditingProfession({ ...editingProfession, description: e.target.value })} aria-label="Nouvelle description" placeholder="Description" />
+                                        <button type="submit" className={iconBtn} aria-label="Valider"><Check className="w-4 h-4" /></button>
+                                        <button type="button" className={iconBtn} aria-label="Annuler" onClick={() => setEditingProfession(null)}><X className="w-4 h-4" /></button>
+                                    </form>
+                                </li>
+                            ) : (
                                 <li key={p.id} className="flex items-center gap-3 py-2.5">
                                     <span className="w-2.5 h-2.5 rounded-full" style={{ background: p.color || '#22d3ee' }} />
                                     <div className="flex-1 min-w-0">
@@ -104,6 +145,10 @@ const Admin: React.FC = () => {
                                         <input type="checkbox" checked={p.isActive} onChange={() => run(async () => { await api.updateProfession(p.id, { isActive: !p.isActive }); await reload(); })} />
                                         Active
                                     </label>
+                                    <button className={iconBtn} aria-label={`Modifier ${p.name}`} title="Modifier"
+                                        onClick={() => setEditingProfession({ id: p.id, name: p.name, description: p.description ?? '', color: p.color || DEFAULT_COLOR })}>
+                                        <Pencil className="w-4 h-4" />
+                                    </button>
                                     <button className={iconBtn} aria-label={`Supprimer ${p.name}`} title="Supprimer"
                                         onClick={() => window.confirm(`Supprimer la spécialité « ${p.name} » ?`) && run(async () => { await api.deleteProfession(p.id); await reload(); }, 'Spécialité supprimée')}>
                                         <Trash2 className="w-4 h-4" />
@@ -119,7 +164,21 @@ const Admin: React.FC = () => {
                     <section className={card}>
                         <h2 className="font-medium mb-4">Utilisateurs</h2>
                         <ul className="divide-y divide-white/5">
-                            {users.map(u => (
+                            {users.map(u => editingUser?.id === u.id ? (
+                                <li key={u.id} className="py-2.5">
+                                    <form className="flex flex-wrap items-center gap-2" onSubmit={saveUser}>
+                                        <input autoFocus required className={input} value={editingUser.firstName} onChange={e => setEditingUser({ ...editingUser, firstName: e.target.value })} aria-label="Prénom" />
+                                        <input required className={input} value={editingUser.lastName} onChange={e => setEditingUser({ ...editingUser, lastName: e.target.value })} aria-label="Nom" />
+                                        <input required type="email" className={`${input} flex-1 min-w-[12rem]`} value={editingUser.email} onChange={e => setEditingUser({ ...editingUser, email: e.target.value })} aria-label="E-mail" />
+                                        <select className={input} value={editingUser.profession} onChange={e => setEditingUser({ ...editingUser, profession: e.target.value })} aria-label="Spécialité">
+                                            {!editingUser.profession && <option value="">Spécialité</option>}
+                                            {professions.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                                        </select>
+                                        <button type="submit" className={iconBtn} aria-label="Valider"><Check className="w-4 h-4" /></button>
+                                        <button type="button" className={iconBtn} aria-label="Annuler" onClick={() => setEditingUser(null)}><X className="w-4 h-4" /></button>
+                                    </form>
+                                </li>
+                            ) : (
                                 <li key={u.id} className="flex items-center gap-3 py-2.5">
                                     <div className="flex-1 min-w-0">
                                         <p className="text-sm">{u.firstName} {u.lastName} {u.isAdmin && <span className="ml-1 text-[10px] uppercase tracking-wide text-cyan-300 border border-cyan-400/40 rounded px-1">admin</span>}</p>
@@ -130,8 +189,13 @@ const Admin: React.FC = () => {
                                             onChange={() => run(async () => { await api.updateUser(u.id, { isAdmin: !u.isAdmin }); await reload(); }, 'Rôle mis à jour')} />
                                         Administrateur
                                     </label>
+                                    <button className={iconBtn} aria-label={`Modifier ${u.email}`} title="Modifier"
+                                        onClick={() => setEditingUser({ id: u.id, firstName: u.firstName, lastName: u.lastName, email: u.email, profession: u.profession?.id ?? '' })}>
+                                        <Pencil className="w-4 h-4" />
+                                    </button>
                                     <button className={`${iconBtn} disabled:opacity-30 disabled:cursor-not-allowed`} disabled={u.id === me.id} aria-label={`Supprimer ${u.email}`} title="Supprimer"
-                                        onClick={() => window.confirm(`Supprimer définitivement ${u.firstName} ${u.lastName} ?`) && run(async () => { await api.deleteUser(u.id); await reload(); }, 'Utilisateur supprimé')}>
+                                        onClick={() => window.confirm(`Supprimer le compte de ${u.firstName} ${u.lastName} ?
+S'il a une activité, il sera anonymisé et l'historique conservé.`) && run(async () => { await api.deleteUser(u.id); await reload(); }, 'Utilisateur supprimé')}>
                                         <Trash2 className="w-4 h-4" />
                                     </button>
                                 </li>

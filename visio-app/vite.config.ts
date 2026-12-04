@@ -13,6 +13,8 @@ const oncovisionDir = existsSync('/app/oncovision-src/lib.tsx')
   ? '/app/oncovision-src'
   : resolve(__dirname, '../OncoVision/app/src')
 const oncovisionSrc = resolve(oncovisionDir, 'lib.tsx')
+// Service de transcription : nom du conteneur sous Docker, port publié sinon
+const transcriptionTarget = existsSync('/app/oncovision-src/lib.tsx') ? 'ws://transcription-api:8000' : 'ws://localhost:8002'
 
 export default defineConfig({
   plugins: [
@@ -37,6 +39,11 @@ export default defineConfig({
   server: {
     host: true,
     proxy: {
+      '/transcription-ws': {
+        target: transcriptionTarget,
+        ws: true,
+        rewrite: (path) => path.replace(/^\/transcription-ws/, ''),
+      },
       '/api': {
         target: 'https://localhost:3000',
         changeOrigin: true,
