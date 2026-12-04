@@ -24,6 +24,8 @@ export default function Profile() {
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
+  const [professionId, setProfessionId] = useState('');
+  const [professions, setProfessions] = useState<{ id: string; name: string; isActive: boolean }[]>([]);
   const [infoSuccess, setInfoSuccess] = useState('');
   const [infoError, setInfoError] = useState('');
   const [infoLoading, setInfoLoading] = useState(false);
@@ -50,10 +52,15 @@ export default function Profile() {
       setFirstName(parsed.firstName || '');
       setLastName(parsed.lastName || '');
       setEmail(parsed.email || '');
+      setProfessionId(parsed.profession?.id || '');
     } catch {
       navigate('/login');
     }
   }, [navigate]);
+
+  useEffect(() => {
+    api.getProfessions().then(setProfessions).catch(() => setProfessions([]));
+  }, []);
 
   const getInitials = () => {
     if (!user) return '?';
@@ -75,7 +82,7 @@ export default function Profile() {
     setInfoError('');
     setInfoLoading(true);
     try {
-      const updated = await api.updateUser(user.id, { firstName, lastName });
+      const updated = await api.updateUser(user.id, { firstName, lastName, ...(professionId && { profession: professionId }) });
       const newUser = { ...user, ...updated, firstName, lastName };
       localStorage.setItem('user', JSON.stringify(newUser));
       setUser(newUser);
@@ -190,6 +197,24 @@ export default function Profile() {
                   required
                 />
               </div>
+            </div>
+            <div>
+              <label htmlFor="profile-profession" className="text-sm font-medium text-slate-300 mb-1.5 block">
+                Spécialité
+              </label>
+              <select
+                id="profile-profession"
+                value={professionId}
+                onChange={(e) => setProfessionId(e.target.value)}
+                className={`${inputClass} [&>option]:bg-slate-900`}
+              >
+                {!professionId && <option value="">Choisir une spécialité</option>}
+                {professions
+                  .filter((p) => p.isActive || p.id === professionId)
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>{p.name}</option>
+                  ))}
+              </select>
             </div>
             <div>
               <label className="text-sm font-medium text-slate-300 mb-1.5 block">

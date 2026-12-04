@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../services/api';
 import CollaborativeAnnotation from '../oncovision/components/CollaborativeAnnotation';
 import { useTranscription } from '../hooks/useTranscription';
+import CustomFields from '../components/CustomFields';
 import {
     Calendar,
     Users,
@@ -20,6 +21,9 @@ import {
     Edit2,
     Save,
     RefreshCw,
+    Eye,
+    EyeOff,
+    Tag,
 } from 'lucide-react';
 
 interface Meeting {
@@ -113,6 +117,7 @@ const Meetings: React.FC = () => {
     const [allUsers, setAllUsers] = React.useState<any[]>([]);
     const [selectedParticipants, setSelectedParticipants] = React.useState<string[]>([]);
     const [createError, setCreateError] = React.useState('');
+    const [participantSearch, setParticipantSearch] = React.useState('');
     const [createLoading, setCreateLoading] = React.useState(false);
 
     const [detailsForm, setDetailsForm] = React.useState({
@@ -221,6 +226,7 @@ const Meetings: React.FC = () => {
     const handleOpenDetailsModal = (meeting: Meeting) => {
         setSelectedMeeting(meeting);
         setModalType('details');
+        setParticipantSearch('');
         setDetailsForm({
             subject: meeting.subject,
             description: meeting.description || '',
@@ -237,6 +243,21 @@ const Meetings: React.FC = () => {
         setDetailsError('');
         setIsModalOpen(true);
     };
+
+    // US-08 : recherche d'une personne à inviter, par nom, e-mail ou spécialité
+    const normalize = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const matchesSearch = (u: any) => normalize(`${u.firstName} ${u.lastName} ${u.email} ${u.profession?.name ?? ''}`)
+        .includes(normalize(participantSearch.trim()));
+    const searchInput = (
+        <input
+            type="search"
+            value={participantSearch}
+            onChange={(e) => setParticipantSearch(e.target.value)}
+            placeholder="Rechercher par nom, e-mail ou spécialité"
+            aria-label="Rechercher un participant"
+            className="w-full mb-2 bg-white/6 border border-white/12 rounded-xl px-4 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/40"
+        />
+    );
 
     const isAdmin = (meeting: Meeting) => meeting.roomAdmin?.id === user?.id;
 
@@ -286,6 +307,28 @@ const Meetings: React.FC = () => {
             setDetailsError(error.message || 'Erreur lors de la sauvegarde');
         } finally {
             setDetailsSaving(false);
+        }
+    };
+
+    // US-08 : l'administrateur de la réunion règle la visibilité d'un participant et l'affichage de sa spécialité
+    const handleToggleParticipant = async (
+        participantUserId: string,
+        patch: { isVisible?: boolean; showProfession?: boolean },
+        current: { isVisible: boolean; showProfession: boolean },
+    ) => {
+        if (!selectedMeeting || !user || !participantUserId) return;
+        try {
+            await api.updateParticipantVisibility(
+                selectedMeeting.id,
+                participantUserId,
+                patch.isVisible ?? current.isVisible,
+                patch.showProfession ?? current.showProfession,
+            );
+            const updatedMeetings = await api.getMeetingsByParticipant(user.id);
+            setMeetings(updatedMeetings);
+            setSelectedMeeting(updatedMeetings.find((m: any) => m.id === selectedMeeting.id) ?? selectedMeeting);
+        } catch (error: any) {
+            setDetailsError(error.message || 'Erreur lors de la mise à jour de la visibilité');
         }
     };
 
@@ -747,9 +790,11 @@ const Meetings: React.FC = () => {
                                                     <Users className="w-4 h-4" />
                                                     Participants
                                                 </h3>
+                                                {searchInput}
                                                 <div className="space-y-1 max-h-48 overflow-y-auto pr-1">
                                                     {allUsers
                                                         .filter(u => u.id !== (selectedMeeting.roomAdmin?.id || selectedMeeting.roomAdmin))
+                                                        .filter(matchesSearch)
                                                         .map(u => (
                                                             <label
                                                                 key={u.id}
@@ -844,6 +889,28 @@ const Meetings: React.FC = () => {
                                                     {p.formFilled && <CheckCircle className="w-3 h-3" />}
                                                     {p.user?.firstName || p.user?.fistName} {p.user?.lastName}
                                                     {p.showProfession && p.profession?.name && ` (${p.profession.name})`}
+                                                    {isAdmin(selectedMeeting) && (
+                                                        <>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleToggleParticipant(p.user?.id, { isVisible: !p.isVisible }, p)}
+                                                                title={p.isVisible ? 'Masquer ce participant' : 'Afficher ce participant'}
+                                                                aria-label={p.isVisible ? 'Masquer ce participant' : 'Afficher ce participant'}
+                                                                className="ml-1 opacity-70 hover:opacity-100 cursor-pointer"
+                                                            >
+                                                                {p.isVisible ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleToggleParticipant(p.user?.id, { showProfession: !p.showProfession }, p)}
+                                                                title={p.showProfession ? 'Masquer la spécialité' : 'Afficher la spécialité'}
+                                                                aria-label={p.showProfession ? 'Masquer la spécialité' : 'Afficher la spécialité'}
+                                                                className={`opacity-70 hover:opacity-100 cursor-pointer ${p.showProfession ? 'text-cyan-300' : ''}`}
+                                                            >
+                                                                <Tag className="w-3 h-3" />
+                                                            </button>
+                                                        </>
+                                                    )}
                                                 </span>
                                             ))}
                                         </div>
@@ -961,12 +1028,18 @@ const Meetings: React.FC = () => {
                                         </div>
                                     )}
 
+                                    <CustomFields
+                                        values={editForm}
+                                        onChange={setEditForm}
+                                        schemaKeys={formSchema?.form.map((f: FormFieldSchema) => f.field_key ?? '') ?? []}
+                                    />
+
                                     {/* No schema warning */}
                                     {!formSchema && (
                                         <div className="flex items-start gap-2.5 bg-amber-500/10 border border-amber-500/20 rounded-xl px-4 py-3">
                                             <AlertTriangle className="w-4 h-4 text-amber-400 mt-0.5 shrink-0" />
                                             <p className="text-amber-400 text-sm">
-                                                Le schéma du formulaire distant n'est pas encore disponible. Le formulaire ne peut pas être généré.
+                                                Le formulaire de spécialité est indisponible. Vous pouvez renseigner le dossier avec les champs personnalisés.
                                             </p>
                                         </div>
                                     )}
@@ -1170,9 +1243,11 @@ const Meetings: React.FC = () => {
                                     <Users className="w-4 h-4" />
                                     Participants
                                 </h3>
+                                {searchInput}
                                 <div className="space-y-1 max-h-48 overflow-y-auto pr-1">
                                     {allUsers
                                         .filter(u => u.id !== user?.id)
+                                        .filter(matchesSearch)
                                         .map(u => (
                                             <label
                                                 key={u.id}
@@ -1263,7 +1338,7 @@ const Meetings: React.FC = () => {
                         </h1>
                     </div>
                     <button
-                        onClick={() => setIsCreateModalOpen(true)}
+                        onClick={() => { setParticipantSearch(''); setIsCreateModalOpen(true); }}
                         className="bg-cyan-600 hover:bg-cyan-500 text-white font-semibold px-5 py-2.5 rounded-xl transition-all duration-200 cursor-pointer focus:outline-none focus:ring-2 focus:ring-cyan-500/50 flex items-center gap-2 text-sm"
                     >
                         <Plus className="w-4 h-4" />
@@ -1306,6 +1381,13 @@ const Meetings: React.FC = () => {
                                                 <Clock className="w-3 h-3" />
                                                 {meeting.time}
                                             </span>
+                                            {meeting.scheduledDate && (
+                                                <span className="inline-flex items-center gap-1.5 text-xs text-slate-400">
+                                                    <Calendar className="w-3 h-3" />
+                                                    {new Date(meeting.scheduledDate).toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric', timeZone: 'UTC' })}
+                                                </span>
+                                            )}
+                                            {meeting.duration ? <span className="text-xs text-slate-400">· {meeting.duration} min</span> : null}
                                         </div>
                                         <h3 className="text-base font-semibold text-slate-50 group-hover:text-cyan-300 transition-colors duration-200 truncate">
                                             {meeting.subject}

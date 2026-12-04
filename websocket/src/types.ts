@@ -27,6 +27,9 @@ export interface ServerToClientEvents {
 
   // Diffuse le nom d'un participant à tous les autres
   "participant-announced-name": (socketId: string, name: string) => void;
+
+  // État du micro et de la caméra d'un participant
+  "participant-media-state": (socketId: string, state: { mic: boolean; cam: boolean }) => void;
 }
 
 // Événements que le Client envoie au Serveur
@@ -48,6 +51,9 @@ export interface ClientToServerEvents {
 
   // Annonce le nom de l'utilisateur à la room
   "announce-name": (name: string, roomId: string) => void;
+
+  // Signale à la room que le micro ou la caméra est activé ou coupé
+  "media-state": (state: { mic: boolean; cam: boolean }, roomId: string) => void;
 
   // Quitte une room explicitement
   "leave-room": (roomId: string) => void;
