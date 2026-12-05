@@ -7,6 +7,7 @@ import LogoutButton from './components/LogoutButton';
 import Home from './pages/Home';
 import Login from './pages/Login';
 import Register from './pages/Register';
+import SuiviRcp from './pages/SuiviRcp';
 import Meetings from './pages/Meetings';
 import Chat from './pages/Chat';
 import WSIAnalysis from './pages/WSIAnalysis';
@@ -81,6 +82,11 @@ export default function App() {
             <Route path="/meeting/:meetingId/premeeting" element={
               <ProtectedRoute>
                 <PreMeeting />
+              </ProtectedRoute>
+            } />
+            <Route path="/meeting/:meetingId/suivi" element={
+              <ProtectedRoute>
+                <SuiviRcp />
               </ProtectedRoute>
             } />
             <Route path="/meeting/:meetingId/call" element={

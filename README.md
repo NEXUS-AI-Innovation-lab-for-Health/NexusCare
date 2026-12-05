@@ -23,7 +23,7 @@ Plateforme de visioconférence médicale collaborative avec génération de rapp
 - Garde globale : toute route est protégée sauf celles marquées `@Public()` ; `@AdminOnly()` pour l'administration.
 - Droits par ressource : administrateur de réunion, créateur de groupe, propriétaire de profil, dossiers patients et salons réservés aux personnes concernées (voir [`SECURITE_ACCES.md`](SECURITE_ACCES.md)).
 - CORS restreint (localhost + liste `CORS_ORIGINS`). En production, `JWT_SECRET` est obligatoire et les données de démo ne sont pas créées.
-- Limites connues : les fichiers servis sous `/uploads` ne sont pas authentifiés, ni les services IA appelés directement ; la liste complète est dans [`SECURITE_ACCES.md`](SECURITE_ACCES.md#limites-qui-restent).
+- Fichiers envoyés et pièces jointes : téléchargement réservé aux personnes autorisées. Limites connues, dont les services IA appelés directement : [`SECURITE_ACCES.md`](SECURITE_ACCES.md#limites-qui-restent).
 
 ### IA : Groq + Gemini
 

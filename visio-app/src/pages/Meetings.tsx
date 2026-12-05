@@ -389,7 +389,7 @@ const Meetings: React.FC = () => {
                     if (field.field_type === 'dicom' && selectedMeeting?.collaborationId) {
                         return (
                             <div className="flex items-center gap-3">
-                                {value && <a href={api.getFileUrl(value)} target="_blank" rel="noopener noreferrer" className="text-cyan-400 underline text-sm truncate max-w-40">{value.split('/').pop()}</a>}
+                                {value && <button type="button" onClick={() => api.downloadFile(value, value.split('/').pop() ?? 'fichier').catch((e) => alert(e.message))} className="text-cyan-400 underline text-sm truncate max-w-40 cursor-pointer">{value.split('/').pop()}</button>}
                                 <button
                                     onClick={() => setOncovisionOpen(true)}
                                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-cyan-600 hover:bg-cyan-500 text-white transition-all duration-200 cursor-pointer shrink-0"
@@ -400,7 +400,7 @@ const Meetings: React.FC = () => {
                         );
                     }
                     return value
-                        ? <a href={api.getFileUrl(value)} target="_blank" rel="noopener noreferrer" className="text-cyan-400 underline text-sm">{value.split('/').pop()}</a>
+                        ? <button type="button" onClick={() => api.downloadFile(value, value.split('/').pop() ?? 'fichier').catch((e) => alert(e.message))} className="text-cyan-400 underline text-sm cursor-pointer">{value.split('/').pop()}</button>
                         : <div className={readOnlyClass}>—</div>;
                 }
                 return (
@@ -1429,6 +1429,14 @@ const Meetings: React.FC = () => {
                                                 Pré-requis manquant
                                             </button>
                                         )}
+
+                                        <Link
+                                            to={`/meeting/${meeting.id}/suivi`}
+                                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm bg-white/8 hover:bg-white/12 text-slate-200 border border-white/10 transition-all duration-200"
+                                        >
+                                            <FileText className="w-3.5 h-3.5" />
+                                            Suivi RCP
+                                        </Link>
 
                                         {/* Join */}
                                         <button

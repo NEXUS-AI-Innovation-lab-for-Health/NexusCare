@@ -88,6 +88,9 @@ model Meeting {
   updatedAt        DateTime      @updatedAt
 
   participants MeetingParticipant[]
+  cases        MeetingCase[]
+  report       MeetingReport?
+  attachments  Attachment[]
 
   @@map("meetings")
 }
@@ -137,4 +140,60 @@ model GroupMember {
 
   @@unique([groupId, userId])
   @@map("group_members")
+}
+
+// US-39 / US-30 / US-45 : un dossier examiné en RCP, avec son avis
+model MeetingCase {
+  id                  String    @id @default(uuid())
+  meetingId           String
+  meeting             Meeting   @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  position            Int       @default(0)
+  patientFirstName    String
+  patientLastName     String
+  question            String    @default("")
+  status              String    @default("a_examiner")
+  proposal            String    @default("")
+  responsible         String    @default("")
+  dueDate             DateTime?
+  validatedAt         DateTime?
+  validatedById       String?
+  validatedByName     String?
+  quorumJustification String?
+  versions            Json      @default("[]")
+  transmissions       Json      @default("[]")
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@index([meetingId])
+  @@map("meeting_cases")
+}
+
+// US-29 : compte rendu conservé avec la réunion
+model MeetingReport {
+  meetingId  String   @id
+  meeting    Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  content    String
+  authorId   String
+  authorName String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@map("meeting_reports")
+}
+
+// US-35 : pièce jointe d'une réunion, jamais servie sans contrôle d'accès
+model Attachment {
+  id           String   @id @default(uuid())
+  meetingId    String
+  meeting      Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  uploaderId   String
+  uploaderName String
+  originalName String
+  storedName   String
+  mimeType     String
+  size         Int
+  createdAt    DateTime @default(now())
+
+  @@index([meetingId])
+  @@map("attachments")
 }

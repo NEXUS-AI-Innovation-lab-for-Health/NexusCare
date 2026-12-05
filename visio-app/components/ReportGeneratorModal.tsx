@@ -1,5 +1,6 @@
 import React, { useState, useRef, useCallback } from 'react';
 import { authFetch } from '../src/services/auth';
+import { api } from '../src/services/api';
 
 const API_URL =
     import.meta.env.VITE_API_URL ||
@@ -20,6 +21,20 @@ const ReportGeneratorModal: React.FC<ReportGeneratorModalProps> = ({ isOpen, onC
     const [transcription, setTranscription] = useState('');
     const [errorMsg, setErrorMsg] = useState('');
     const [pdfUrl, setPdfUrl] = useState<string | null>(null);
+    const [attached, setAttached] = useState('');
+
+    // US-29 : le PDF généré est conservé avec la réunion, parmi ses pièces jointes protégées.
+    const attachToMeeting = async () => {
+        if (!pdfUrl || !meetingId) return;
+        try {
+            const form = new FormData();
+            form.append('file', await (await fetch(pdfUrl)).blob(), `rapport_${meetingId}.pdf`);
+            await api.rcp(meetingId, 'attachments', 'POST', form);
+            setAttached('Rapport conservé avec la réunion');
+        } catch (e: any) {
+            setAttached(e.message);
+        }
+    };
 
     const [mode, setMode] = useState<'audio' | 'text'>('audio');
     const [manualText, setManualText] = useState('');
@@ -82,6 +97,7 @@ const ReportGeneratorModal: React.FC<ReportGeneratorModalProps> = ({ isOpen, onC
         setAudioUrl(null);
         setTranscription('');
         setPdfUrl(null);
+        setAttached('');
         setErrorMsg('');
         setStep('idle');
         setRecordingTime(0);
@@ -351,6 +367,7 @@ const ReportGeneratorModal: React.FC<ReportGeneratorModalProps> = ({ isOpen, onC
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
                             </svg>
                             <p className="text-teal-300 font-semibold">Rapport généré !</p>
+                            {attached && <p role="status" className="text-xs text-slate-300">{attached}</p>}
                             <div className="flex gap-3">
                                 <a
                                     href={pdfUrl}
@@ -362,6 +379,14 @@ const ReportGeneratorModal: React.FC<ReportGeneratorModalProps> = ({ isOpen, onC
                                     </svg>
                                     Télécharger
                                 </a>
+                                {meetingId && (
+                                    <button
+                                        onClick={attachToMeeting}
+                                        className="px-5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl border border-slate-600 text-sm font-medium"
+                                    >
+                                        Conserver avec la réunion
+                                    </button>
+                                )}
                                 <button
                                     onClick={resetRecording}
                                     className="px-5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl border border-slate-600 text-sm font-medium"

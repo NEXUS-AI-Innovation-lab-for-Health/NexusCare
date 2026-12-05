@@ -90,6 +90,24 @@ URL : https://localhost:5173 (accepter le certificat auto-signé au premier char
 | US-27 | Liste des utilisateurs, modification (nom, e-mail, spécialité), rôle admin, suppression | Un non-admin ne peut pas se promouvoir (403) ; on ne peut pas se retirer ses propres droits depuis l'écran | ✅ API · ✅ écran |
 | US-28 | Groupes : création, ajout/retrait de membres depuis la messagerie, départ, renommage, suppression ; chat de groupe | Seuls le créateur et les admins gèrent le groupe ; un membre peut le quitter | ✅ API · ✅ écran |
 
+## User stories complémentaires (développées le 5 décembre 2026)
+
+Énoncés et critères : [`US_COMPLEMENTAIRES.md`](US_COMPLEMENTAIRES.md). Page « Suivi RCP », bouton sur chaque réunion.
+
+| US | Scénario | État |
+|---|---|---|
+| US-29 | Rédiger, corriger et relire le compte rendu d'une réunion | ✅ API · ✅ écran |
+| US-30 | Saisir et valider la décision ; la modifier impose de revalider, l'ancienne version reste consultable | ✅ API · ✅ écran |
+| US-35 | Joindre, télécharger et supprimer des documents ; aucun fichier accessible sans droit | ✅ API · ✅ écran |
+| US-39 | Ordre du jour à plusieurs patients, ordonnable, un avis par dossier | ✅ API · ✅ écran |
+| US-41 | Quorum de trois spécialités présentes ; justification exigée sinon | ✅ API · ✅ écran |
+| US-42 | Arrivées et départs enregistrés, feuille de présence téléchargeable | ✅ API temps réel · ✅ écran |
+| US-45 | Avis validé imprimable (PDF) et transmission tracée | ✅ API · ✅ écran |
+
+⚠️ Limites : le dossier patient (US-14) reste rattaché à la réunion, pas à chaque ligne de l'ordre du jour ; les quorums par type de RCP ne sont pas gérés ; le bouton « Conserver avec la réunion » du rapport IA n'a pas été testé (clés API requises).
+
+Mise à jour d'un autre poste : `docker compose up -d --build rest-api websocket visio-app` (trois nouvelles tables sont créées au démarrage).
+
 ## Comptes et profil (corrigé le 4 décembre 2026)
 
 | Scénario | Résultat attendu | État |

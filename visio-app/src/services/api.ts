@@ -417,5 +417,33 @@ export const api = {
         return response.json();
     },
 
-    getFileUrl: (path: string) => `${API_URL}${path}`,
+    /** Les fichiers exigent un jeton : on les télécharge puis on les propose à l'enregistrement. */
+    downloadFile: async (path: string, name: string) => {
+        const response = await authFetch(`${API_URL}${path}`);
+        if (!response.ok) throw new Error(response.status === 403 ? "Vous n'avez pas accès à ce fichier" : 'Téléchargement impossible');
+        const url = URL.createObjectURL(await response.blob());
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = name;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+    },
+
+    // ---- Suivi de la RCP ----
+    rcp: async (meetingId: string, path: string, method = 'GET', body?: unknown) => {
+        const response = await authFetch(`${API_URL}/meetings/${meetingId}/${path}`, {
+            method,
+            ...(body instanceof FormData
+                ? { body }
+                : body !== undefined && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+        });
+        if (!response.ok) {
+            const error = await response.json().catch(() => ({}));
+            const message = Array.isArray(error.message) ? error.message.join(', ') : error.message;
+            throw new Error(message || `Action impossible (${response.status})`);
+        }
+        return response.json();
+    },
 };

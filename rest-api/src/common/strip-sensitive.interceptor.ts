@@ -1,4 +1,4 @@
-import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nestjs/common';
+import { CallHandler, ExecutionContext, Injectable, NestInterceptor, StreamableFile } from '@nestjs/common';
 import { Observable } from 'rxjs';
 import { map } from 'rxjs/operators';
 
@@ -6,7 +6,8 @@ const SENSITIVE_KEYS = new Set(['password']);
 
 function strip(value: any): any {
     if (Array.isArray(value)) return value.map(strip);
-    if (value && typeof value === 'object' && !(value instanceof Date) && !Buffer.isBuffer(value)) {
+    // Un fichier téléchargé doit passer tel quel : le recopier champ par champ détruirait son contenu.
+    if (value && typeof value === 'object' && !(value instanceof Date) && !Buffer.isBuffer(value) && !(value instanceof StreamableFile)) {
         const out: Record<string, any> = {};
         for (const [k, v] of Object.entries(value)) {
             if (!SENSITIVE_KEYS.has(k)) out[k] = strip(v);

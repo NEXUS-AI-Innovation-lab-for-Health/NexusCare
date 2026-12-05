@@ -17,6 +17,7 @@ import { EventsModule } from './events/events.module';
 import { AiModule } from './ai/ai.module';
 import { GroupsModule } from './groups/groups.module';
 import { FormsModule } from './forms/forms.module';
+import { RcpModule } from './rcp/rcp.module';
 
 @Module({
   imports: [
@@ -36,6 +37,7 @@ import { FormsModule } from './forms/forms.module';
     AiModule,
     GroupsModule,
     FormsModule,
+    RcpModule,
   ],
   controllers: [AppController],
   providers: [

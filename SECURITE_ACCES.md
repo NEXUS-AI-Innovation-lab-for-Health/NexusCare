@@ -99,7 +99,7 @@ Pour la production, reconstruire les images `rest-api` et `websocket`.
 
 ## Limites qui restent
 
-- Les fichiers servis sous `/uploads` sont accessibles sans connexion à qui connaît l'adresse.
+- Les anciens fichiers de dossiers (envoyés avant le 5 décembre 2026) ne portent pas l'identifiant de leur déposant : ils s'ouvrent à qui peut lire un dossier qui les cite. Les nouveaux fichiers et les pièces jointes sont contrôlés à chaque téléchargement.
 - Les services de génération de rapport, de complétion de formulaire et de transcription n'ont pas de contrôle de jeton dans leur code.
 - Tout utilisateur connecté peut lister les comptes (nom, e-mail), ce qui sert aux invitations.
 - Le rôle administrateur est inscrit dans le jeton : son retrait ne prend effet qu'à l'expiration (8 h par défaut).

@@ -56,6 +56,24 @@ export class PatientRecordsService implements OnModuleInit {
     return { record, links: await this.findLinks([id]) };
   }
 
+  /**
+   * Un fichier de dossier est ouvert à la personne qui l'a déposé, à l'administrateur plateforme et à qui peut
+   * lire un dossier qui le cite. Le nom porte l'identifiant du déposant : citer le fichier d'autrui dans son
+   * propre dossier ne donne aucun droit. (Les anciens fichiers, sans cet identifiant, suivent le dossier qui les cite.)
+   */
+  async canOpenFile(name: string, me: AuthUser) {
+    const uploader = name.includes('__') ? name.split('__')[0] : null;
+    if (me.isAdmin || uploader === me.id) return true;
+    const pattern = `%/uploads/${name.replace(/[\\%_]/g, '\\$&')}%`;
+    const found = await this.prisma.$queryRaw<{ id: string }[]>`SELECT id FROM patient_records WHERE data::text LIKE ${pattern}`;
+    for (const { id } of found) {
+      const { record, links } = await this.load(id);
+      const fromUploader = !uploader || (record.data as any)?.[OWNER_FIELD] === uploader || links.some((l) => l.userId === uploader);
+      if (fromUploader && this.canRead(record, links, me)) return true;
+    }
+    return false;
+  }
+
   async assertCanWrite(id: string, me: AuthUser) {
     const { record, links } = await this.load(id);
     if (!this.canWrite(record, links, me)) {

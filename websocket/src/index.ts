@@ -10,6 +10,7 @@ import { saveMessage, getMessagesForRoom } from './services/db.service';
 import { verifyToken, isOriginAllowed } from './auth';
 import type { AuthUser } from './auth';
 import { canAccessRoom } from './services/access.service';
+import { isMeetingRoom, markArrival, markDeparture } from './services/attendance.service';
 
 type AppSocket = Socket<ClientToServerEvents, ServerToClientEvents>;
 
@@ -76,6 +77,14 @@ io.on('connection', (socket: AppSocket) => {
     const sharesRoomWith = (toId: string) =>
         [...socket.rooms].some((room) => room !== socket.id && io.sockets.adapter.rooms.get(room)?.has(toId));
 
+    // US-42 : départ enregistré quand la personne n'a plus aucune connexion dans la salle.
+    const recordDeparture = (room: string) => {
+        if (room === socket.id || !isMeetingRoom(room)) return;
+        const stillThere = [...(io.sockets.adapter.rooms.get(room) ?? [])].some((id) =>
+            id !== socket.id && (io.sockets.sockets.get(id)?.data as any)?.user?.id === user.id);
+        if (!stillThere) void markDeparture(room, user.id);
+    };
+
     socket.on('join-room', async (roomId: string) => {
         access.delete(roomId);
         if (!(await isAllowed(roomId))) {
@@ -83,6 +92,7 @@ io.on('connection', (socket: AppSocket) => {
             return;
         }
         socket.join(roomId);
+        if (isMeetingRoom(roomId)) await markArrival(roomId, user.id);
 
         const activeUsers: string[] = [];
         const room = io.sockets.adapter.rooms.get(roomId);
@@ -111,6 +121,7 @@ io.on('connection', (socket: AppSocket) => {
         // on peut donc diffuser aux rooms concernées
         for (const room of socket.rooms) {
             if (room !== socket.id) {
+                recordDeparture(room);
                 socket.broadcast.to(room).emit('user-left', socket.id);
             }
         }
@@ -149,6 +160,7 @@ io.on('connection', (socket: AppSocket) => {
     });
 
     socket.on('leave-room', (roomId: string) => {
+        if (socket.rooms.has(roomId)) recordDeparture(roomId);
         access.delete(roomId);
         socket.leave(roomId);
     });

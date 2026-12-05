@@ -368,7 +368,10 @@ export class MeetingsService {
         if (!meeting) {
             throw new NotFoundException(`Meeting with ID ${id} not found`);
         }
+        // US-35 : les lignes partent avec la réunion, les fichiers doivent être effacés à la main.
+        const attachments = await this.prisma.attachment.findMany({ where: { meetingId: id } });
         await this.prisma.meeting.delete({ where: { id } });
+        for (const { storedName } of attachments) fs.rmSync(path.join('/app/uploads/prive', storedName), { force: true });
         return serializeMeeting(meeting);
     }
 
