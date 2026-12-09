@@ -26,9 +26,13 @@ async function bootstrap() {
   if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
 
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { httpsOptions });
-  app.useStaticAssets(uploadsDir, { prefix: '/uploads' });
+  // Les fichiers envoyés ne sont jamais servis en statique : voir UploadsController et RcpController.
+  // CORS : localhost/127.0.0.1 (dev) + origines listées dans CORS_ORIGINS (séparées par des virgules).
+  const extraOrigins = (process.env.CORS_ORIGINS || '').split(',').map((o) => o.trim()).filter(Boolean);
+  const localOrigin = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
   app.enableCors({
-    origin: '*',
+    origin: (origin, cb) => cb(null, !origin || localOrigin.test(origin) || extraOrigins.includes(origin)),
+    allowedHeaders: ['Content-Type', 'Authorization'],
   });
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
   

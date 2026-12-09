@@ -23,6 +23,9 @@ RUN pip install --no-cache-dir \
     numpy \
     groq
 
+# Sans cette bibliothèque, uvicorn refuse les connexions WebSocket (couche séparée pour garder le cache)
+RUN pip install --no-cache-dir websockets
+
 # Copier les sources
 COPY audio_processing.py transcription_engines.py utils.py api_websocket.py ./
 
