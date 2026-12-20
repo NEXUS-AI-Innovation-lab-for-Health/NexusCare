@@ -21,6 +21,7 @@ export interface ServerToClientEvents {
 
   // Diffuse le nom d'un participant à tous les autres
   "participant-announced-name": (socketId: string, name: string) => void;
+  "participant-media-state": (socketId: string, state: { mic: boolean; cam: boolean }) => void;
 
   // Message de chat reçu en temps réel
   "receive-chat-message": (content: string, senderId: string, timestamp: Date) => void;
@@ -45,6 +46,9 @@ export interface ClientToServerEvents {
 
   // Annonce le nom de l'utilisateur à la room
   "announce-name": (name: string, roomId: string) => void;
+
+  // Signale à la room que le micro ou la caméra est activé ou coupé
+  "media-state": (state: { mic: boolean; cam: boolean }, roomId: string) => void;
 
   // Envoie un message de chat à une room
   "send-chat-message": (content: string, roomId: string, senderId: string) => void;

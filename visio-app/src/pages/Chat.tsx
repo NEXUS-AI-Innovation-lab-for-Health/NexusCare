@@ -2,6 +2,7 @@ import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { io, Socket } from 'socket.io-client';
 import { api } from '../services/api';
+import { getToken } from '../services/auth';
 import {
     MessageSquare,
     Users,
@@ -27,7 +28,7 @@ interface Message {
 
 interface User {
     id: string;
-    fistName: string;
+    firstName: string;
     lastName: string;
     job?: string;
     profession?: { name: string };
@@ -69,6 +70,8 @@ const Chat: React.FC = () => {
 
     // Group details modal
     const [showGroupDetails, setShowGroupDetails] = useState(false);
+    const [memberToAdd, setMemberToAdd] = useState('');
+    const [memberError, setMemberError] = useState('');
 
     // Group creation modal
     const [showCreateGroup, setShowCreateGroup] = useState(false);
@@ -91,21 +94,23 @@ const Chat: React.FC = () => {
     // Connect socket on mount
     useEffect(() => {
         const socket = io(SERVER_URL, {
+            auth: { token: getToken() },
             transports: ['polling', 'websocket'],
             extraHeaders: { "ngrok-skip-browser-warning": "true" },
         });
         socketRef.current = socket;
 
-        socket.on('receive-chat-message', (data: { content: string; senderId: string; senderName: string; timestamp: string }) => {
-            const currentUser = userRef.current;
+        // Le serveur envoie (contenu, identifiant de l'expéditeur, date), comme pour la visio.
+        socket.on('receive-chat-message', (content: string, senderId: string, timestamp: string) => {
+            const sender = usersRef.current.find((u) => u.id === senderId);
             setMessages((prev) => [
                 ...prev,
                 {
-                    content: data.content,
-                    senderId: data.senderId,
-                    senderName: data.senderName,
-                    timestamp: data.timestamp,
-                    isOwn: currentUser ? data.senderId === currentUser.id : false,
+                    content,
+                    senderId,
+                    senderName: sender ? `${sender.firstName} ${sender.lastName}` : 'Inconnu',
+                    timestamp,
+                    isOwn: senderId === userRef.current?.id,
                 },
             ]);
         });
@@ -142,7 +147,7 @@ const Chat: React.FC = () => {
     };
 
     const getInitials = (u: User): string => {
-        const first = u.fistName?.[0] || '';
+        const first = u.firstName?.[0] || '';
         const last = u.lastName?.[0] || '';
         return (first + last).toUpperCase();
     };
@@ -169,7 +174,7 @@ const Chat: React.FC = () => {
             const mapped: Message[] = (history || []).map((msg: any) => {
                 const senderUser = currentUsers.find((u2) => u2.id === msg.sender);
                 const senderName = senderUser
-                    ? `${senderUser.fistName} ${senderUser.lastName}`
+                    ? `${senderUser.firstName} ${senderUser.lastName}`
                     : 'Inconnu';
                 return {
                     content: msg.content,
@@ -244,7 +249,7 @@ const Chat: React.FC = () => {
         const ownMessage: Message = {
             content,
             senderId: user.id,
-            senderName: `${user.fistName} ${user.lastName}`,
+            senderName: `${user.firstName} ${user.lastName}`,
             timestamp: new Date().toISOString(),
             isOwn: true,
         };
@@ -277,6 +282,49 @@ const Chat: React.FC = () => {
         }
     };
 
+    // US-28 : le créateur (ou un administrateur) gère les membres ; chacun peut quitter un groupe.
+    const canManageGroup = !!selectedGroup && !!user && (selectedGroup.createdById === user.id || !!(user as any).isAdmin);
+
+    const refreshGroup = async (groupId: string) => {
+        const fresh: Group = await api.getGroup(groupId);
+        setSelectedGroup(fresh);
+        setGroups((prev) => prev.map((g) => (g.id === groupId ? fresh : g)));
+    };
+
+    const addMember = async () => {
+        if (!selectedGroup || !memberToAdd) return;
+        setMemberError('');
+        try {
+            await api.addGroupMember(selectedGroup.id, memberToAdd);
+            setMemberToAdd('');
+            await refreshGroup(selectedGroup.id);
+        } catch {
+            setMemberError("Impossible d'ajouter ce membre.");
+        }
+    };
+
+    const removeMember = async (memberId: string) => {
+        if (!selectedGroup || !user) return;
+        const leaving = memberId === user.id;
+        if (!window.confirm(leaving ? 'Quitter ce groupe ?' : 'Retirer ce membre du groupe ?')) return;
+        setMemberError('');
+        try {
+            await api.removeGroupMember(selectedGroup.id, memberId);
+            if (leaving) {
+                socketRef.current?.emit('leave-room', `group_${selectedGroup.id}`);
+                setGroups((prev) => prev.filter((g) => g.id !== selectedGroup.id));
+                setShowGroupDetails(false);
+                setSelectedGroup(null);
+                setCurrentRoom('');
+                setMessages([]);
+            } else {
+                await refreshGroup(selectedGroup.id);
+            }
+        } catch {
+            setMemberError('Impossible de retirer ce membre.');
+        }
+    };
+
     const toggleMember = (userId: string) => {
         setSelectedMemberIds((prev) =>
             prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId]
@@ -287,7 +335,7 @@ const Chat: React.FC = () => {
         if (!user) return false;
         if (u.id === user.id) return false;
         if (!searchQuery) return true;
-        const fullName = `${u.fistName} ${u.lastName}`.toLowerCase();
+        const fullName = `${u.firstName} ${u.lastName}`.toLowerCase();
         return fullName.includes(searchQuery.toLowerCase());
     });
 
@@ -300,7 +348,7 @@ const Chat: React.FC = () => {
         if (!user) return false;
         if (u.id === user.id) return false;
         if (!memberSearchQuery) return true;
-        const fullName = `${u.fistName} ${u.lastName}`.toLowerCase();
+        const fullName = `${u.firstName} ${u.lastName}`.toLowerCase();
         return fullName.includes(memberSearchQuery.toLowerCase());
     });
 
@@ -331,7 +379,7 @@ const Chat: React.FC = () => {
                         <span className="text-cyan-300 text-xs font-bold">{getInitials(selectedUser)}</span>
                     </div>
                     <div className="min-w-0 flex-1">
-                        <p className="font-semibold text-slate-50 truncate">{selectedUser.fistName} {selectedUser.lastName}</p>
+                        <p className="font-semibold text-slate-50 truncate">{selectedUser.firstName} {selectedUser.lastName}</p>
                         {getProfessionName(selectedUser) && (
                             <p className="text-xs text-cyan-400 truncate">{getProfessionName(selectedUser)}</p>
                         )}
@@ -416,7 +464,7 @@ const Chat: React.FC = () => {
                                             <span className="text-cyan-300 text-[10px] font-bold">{getInitials(u)}</span>
                                         </div>
                                         <div className="min-w-0 flex-1">
-                                            <p className="text-xs font-medium text-slate-100 truncate">{u.fistName} {u.lastName}</p>
+                                            <p className="text-xs font-medium text-slate-100 truncate">{u.firstName} {u.lastName}</p>
                                             {getProfessionName(u) && (
                                                 <p className="text-[10px] text-slate-500 truncate">{getProfessionName(u)}</p>
                                             )}
@@ -621,11 +669,42 @@ const Chat: React.FC = () => {
                                                         Admin
                                                     </span>
                                                 )}
+                                                {!isCreator && (canManageGroup || member.userId === user?.id) && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => removeMember(member.userId)}
+                                                        className="text-[11px] px-2 py-1 rounded-lg text-red-300 hover:bg-red-500/10 cursor-pointer"
+                                                        aria-label={member.userId === user?.id ? 'Quitter le groupe' : `Retirer ${member.user.firstName} ${member.user.lastName}`}
+                                                    >
+                                                        {member.userId === user?.id ? 'Quitter' : 'Retirer'}
+                                                    </button>
+                                                )}
                                             </div>
                                         );
                                     })}
                                 </div>
                             </div>
+
+                            {canManageGroup && (
+                                <div className="flex gap-2">
+                                    <select
+                                        value={memberToAdd}
+                                        onChange={(e) => setMemberToAdd(e.target.value)}
+                                        aria-label="Personne à ajouter au groupe"
+                                        className="flex-1 bg-slate-900 border border-white/10 rounded-lg px-3 py-2 text-sm text-slate-100"
+                                    >
+                                        <option value="">Ajouter une personne…</option>
+                                        {users
+                                            .filter((u) => !selectedGroup.members.some((m) => m.userId === u.id))
+                                            .map((u) => <option key={u.id} value={u.id}>{u.firstName} {u.lastName}</option>)}
+                                    </select>
+                                    <button type="button" onClick={addMember} disabled={!memberToAdd}
+                                        className="px-4 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-sm disabled:opacity-50 cursor-pointer">
+                                        Ajouter
+                                    </button>
+                                </div>
+                            )}
+                            {memberError && <p role="alert" className="text-xs text-red-400">{memberError}</p>}
                         </div>
 
                         {/* Modal footer */}
@@ -703,11 +782,11 @@ const Chat: React.FC = () => {
                                             if (!u) return null;
                                             return (
                                                 <span key={id} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/20 text-cyan-300 text-xs">
-                                                    {u.fistName} {u.lastName}
+                                                    {u.firstName} {u.lastName}
                                                     <button
                                                         onClick={() => toggleMember(id)}
                                                         className="hover:text-white transition-colors cursor-pointer ml-0.5"
-                                                        aria-label={`Retirer ${u.fistName}`}
+                                                        aria-label={`Retirer ${u.firstName}`}
                                                     >
                                                         <X className="w-3 h-3" />
                                                     </button>
@@ -736,7 +815,7 @@ const Chat: React.FC = () => {
                                                     <span className="text-cyan-300 text-[10px] font-bold">{getInitials(u)}</span>
                                                 </div>
                                                 <div className="min-w-0 flex-1">
-                                                    <p className="text-sm text-slate-100 truncate">{u.fistName} {u.lastName}</p>
+                                                    <p className="text-sm text-slate-100 truncate">{u.firstName} {u.lastName}</p>
                                                     {getProfessionName(u) && (
                                                         <p className="text-[10px] text-slate-500 truncate">{getProfessionName(u)}</p>
                                                     )}
